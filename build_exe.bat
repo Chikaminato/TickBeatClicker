@@ -13,7 +13,7 @@ echo [3/3] Building English Release exe...
 %PY% -m PyInstaller --noconfirm --clean "TickBeatClicker.spec"
 if errorlevel 1 exit /b 1
 if not exist "release_output" mkdir "release_output"
-copy /y "dist\TickBeat连点器_v1.0.1.exe" "release_output\" >nul
-copy /y "dist\TickBeatClicker_v1.0.1.exe" "release_output\" >nul
+copy /y "dist\TickBeatClicker_v1.0.2_CN.exe" "release_output\" >nul
+copy /y "dist\TickBeatClicker_v1.0.2_EN.exe" "release_output\" >nul
 echo Done! Release exes are in release_output\
 pause

@@ -1,4 +1,4 @@
-"""English-edition entry point for TICK / BEAT Clicker v1.0.1."""
+"""English-edition entry point for TICK / BEAT Clicker v1.0.2."""
 
 from __future__ import annotations
 

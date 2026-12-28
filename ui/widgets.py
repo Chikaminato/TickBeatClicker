@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_VERSION
+from core.hotkeys import qt_event_to_hotkey_str
 from core.i18n import t
 from .icons import VectorIconButton
 from .theme import (
@@ -227,7 +228,7 @@ class StatusPill(QWidget):
 
 
 class MouseVisualizer(QWidget):
-    """Minimalist 1px geometric mouse with active button highlight & expanding ripples."""
+    """Minimalist 1px geometric mouse with icon-style concentric button ripples."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -235,8 +236,10 @@ class MouseVisualizer(QWidget):
         self._active_button = "left"  # left | middle | right
         self._is_running = False
         self._is_recording = False
+        self._run_start = time.perf_counter()
+        self._cycle_dur = 0.9
         self._button_flash = 0.0
-        self._ripples: list[tuple[float, float]] = []  # (spawn_time, duration_s)
+        self._ripples: list[tuple[float, float, str]] = []  # (spawn_time, duration_s, btn)
 
         self._timer = QTimer(self)
         self._timer.setInterval(16)  # ~60 FPS
@@ -251,6 +254,7 @@ class MouseVisualizer(QWidget):
         self._is_running = running
         if running:
             self._is_recording = False
+            self._run_start = time.perf_counter()
             if not self._timer.isActive():
                 self._timer.start()
         else:
@@ -264,15 +268,17 @@ class MouseVisualizer(QWidget):
         self.update()
 
     def trigger_click(self, interval_ms: int = 100, button: str | None = None) -> None:
-        """Spawn a mint-green ripple ring and flash the clicked button."""
+        """Spawn a mint-green concentric ripple pulse centered on the clicked button."""
         if button in ("left", "middle", "right"):
             self._active_button = button
         now = time.perf_counter()
-        # Duration scales lightly with click cadence so 2-3 rings stay visible
-        dur = max(0.32, min(0.85, (interval_ms / 1000.0) * 3.0))
-        self._ripples.append((now, dur))
-        if len(self._ripples) > 4:
-            self._ripples = self._ripples[-4:]
+        # Keep cycle duration gently responsive to click cadence while staying smooth
+        self._cycle_dur = max(0.65, min(1.35, (interval_ms / 1000.0) * 4.2))
+        dur = max(0.45, min(0.95, (interval_ms / 1000.0) * 3.5))
+        if not self._is_running:
+            self._ripples.append((now, dur, self._active_button))
+            if len(self._ripples) > 4:
+                self._ripples = self._ripples[-4:]
         self._button_flash = 1.0
         if not self._timer.isActive():
             self._timer.start()
@@ -280,68 +286,96 @@ class MouseVisualizer(QWidget):
 
     def _tick(self) -> None:
         now = time.perf_counter()
-        self._ripples = [(t0, d) for (t0, d) in self._ripples if now - t0 < d]
+        self._ripples = [(t0, d, b) for (t0, d, b) in self._ripples if now - t0 < d]
         if self._button_flash > 0.0:
             self._button_flash = max(0.0, self._button_flash - 0.12)
         if not self._ripples and not self._is_running and not self._is_recording and self._button_flash <= 0.0:
             self._timer.stop()
         self.update()
 
+    @staticmethod
+    def _button_center(btn: str, body_rect: QRectF, cx: float) -> QPointF:
+        """Return exact ripple origin matching the selected mouse button center."""
+        mw = body_rect.width()
+        if btn == "left":
+            return QPointF(cx - mw * 0.25, body_rect.top() + 15.0)
+        if btn == "right":
+            return QPointF(cx + mw * 0.25, body_rect.top() + 15.0)
+        # middle / scroll wheel center
+        return QPointF(cx, body_rect.top() + 16.5)
+
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         cx = self.width() / 2.0
-        cy = self.height() / 2.0 + 1.0
+        cy = self.height() / 2.0 + 4.0
 
-        # Expanding translucent mint-green ripple rings
-        now = time.perf_counter()
-        for t0, dur in self._ripples:
-            progress = min(1.0, (now - t0) / dur)
-            eased = 1.0 - (1.0 - progress) ** 3
-            rx = 22.0 + eased * 38.0
-            ry = 34.0 + eased * 20.0
-            alpha = int((1.0 - progress) * 145)
-            ripple_color = QColor(MINT)
-            ripple_color.setAlpha(alpha)
-            pen = QPen(ripple_color, 1.2)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(cx, cy), rx, ry)
-
-        # Mouse body geometry
+        # Mouse body geometry (matches icon proportions)
         mw = 44.0
         mh = 72.0
         body_rect = QRectF(cx - mw / 2.0, cy - mh / 2.0, mw, mh)
         body_path = QPainterPath()
         body_path.addRoundedRect(body_rect, 22.0, 22.0)
 
+        now = time.perf_counter()
+
+        # Icon-style concentric mint-green circular ripples radiating from button center
+        r_min = 12.0
+        r_max = 35.0
+        if self._is_running:
+            origin = self._button_center(self._active_button, body_rect, cx)
+            base_phase = ((now - self._run_start) / self._cycle_dur) % 1.0
+            for i in range(3):
+                progress = (base_phase + i / 3.0) % 1.0
+                r = r_min + progress * (r_max - r_min)
+                # Smooth fade matching icon opacity falloff (inner ~0.72 -> mid ~0.44 -> outer ~0.22 -> 0)
+                alpha = int(255 * 0.78 * ((1.0 - progress) ** 1.35))
+                if alpha <= 2:
+                    continue
+                ripple_color = QColor(MINT)
+                ripple_color.setAlpha(alpha)
+                p.setPen(QPen(ripple_color, 1.55))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(origin, r, r)
+        else:
+            for t0, dur, btn in self._ripples:
+                origin = self._button_center(btn, body_rect, cx)
+                progress = min(1.0, (now - t0) / dur)
+                eased = 1.0 - (1.0 - progress) ** 2.2
+                r = r_min + eased * (r_max - r_min)
+                alpha = int(255 * 0.76 * ((1.0 - progress) ** 1.25))
+                if alpha <= 2:
+                    continue
+                ripple_color = QColor(MINT)
+                ripple_color.setAlpha(alpha)
+                p.setPen(QPen(ripple_color, 1.55))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(origin, r, r)
+
         # Fill base paper background inside mouse so ripples pass cleanly behind
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(Q_BG)
         p.drawPath(body_path)
 
-        # Highlight active button region in mint green when running or flashing
+        # Highlight active button region in mint green (#3BB273) when running or flashing
         highlight_strength = 0.0
         if self._is_running:
-            highlight_strength = 0.85 + 0.15 * self._button_flash
+            highlight_strength = 0.88 + 0.12 * self._button_flash
         elif self._button_flash > 0.0:
-            highlight_strength = self._button_flash * 0.85
+            highlight_strength = self._button_flash * 0.88
 
+        split_y = body_rect.top() + 30.0
         if highlight_strength > 0.01:
             p.save()
             p.setClipPath(body_path)
             mint_fill = QColor(MINT)
             mint_fill.setAlpha(int(255 * highlight_strength))
             p.setBrush(mint_fill)
-            split_y = body_rect.top() + 30.0
             if self._active_button == "left":
                 p.drawRect(QRectF(body_rect.left(), body_rect.top(), mw / 2.0, 30.0))
             elif self._active_button == "right":
                 p.drawRect(QRectF(cx, body_rect.top(), mw / 2.0, 30.0))
-            elif self._active_button == "middle":
-                wheel_rect = QRectF(cx - 4.0, body_rect.top() + 10.0, 8.0, 14.0)
-                p.drawRoundedRect(wheel_rect, 4.0, 4.0)
             p.restore()
         elif self._is_recording:
             # Subtle pulsing ink outline while recording
@@ -360,26 +394,21 @@ class MouseVisualizer(QWidget):
         p.drawPath(body_path)
 
         # Horizontal button divider
-        split_y = body_rect.top() + 30.0
         p.drawLine(QPointF(body_rect.left() + 0.5, split_y), QPointF(body_rect.right() - 0.5, split_y))
 
         # Vertical left/right divider
         p.drawLine(QPointF(cx, body_rect.top() + 0.5), QPointF(cx, split_y))
 
-        # Scroll wheel capsule
-        wheel_rect = QRectF(cx - 3.2, body_rect.top() + 10.0, 6.4, 13.0)
-        wheel_fill = Q_MINT if (highlight_strength > 0.01 and self._active_button == "middle") else Q_BG
+        # Scroll wheel capsule (fills #3BB273 when middle button active)
+        wheel_rect = QRectF(cx - 3.4, body_rect.top() + 10.0, 6.8, 13.0)
+        if highlight_strength > 0.01 and self._active_button == "middle":
+            wheel_fill = QColor(MINT)
+            wheel_fill.setAlpha(int(255 * highlight_strength))
+        else:
+            wheel_fill = Q_BG
         p.setBrush(wheel_fill)
         p.setPen(QPen(Q_INK, 1.0))
-        p.drawRoundedRect(wheel_rect, 3.2, 3.2)
-
-        # Subtle center beat dot on the mouse palm when active
-        if self._is_running:
-            palm_color = QColor(MINT)
-            palm_color.setAlpha(int(120 + 135 * self._button_flash))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(palm_color)
-            p.drawEllipse(QPointF(cx, cy + 16.0), 2.3, 2.3)
+        p.drawRoundedRect(wheel_rect, 3.4, 3.4)
 
         p.end()
 
@@ -758,6 +787,8 @@ class RecordTrackPanel(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._hk_record = "F7"
+        self._hk_play = "F8"
         self.setFixedHeight(88)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
@@ -779,8 +810,8 @@ class RecordTrackPanel(QWidget):
         btn_row.setContentsMargins(10, 0, 10, 0)
         btn_row.setSpacing(6)
 
-        self.btn_rec = self._mini_btn(t("record_btn_start"))
-        self.btn_play = self._mini_btn(t("play_btn_start"))
+        self.btn_rec = self._mini_btn(t("record_btn_start", k=self._hk_record))
+        self.btn_play = self._mini_btn(t("play_btn_start", k=self._hk_play))
         self.btn_clear = self._mini_btn(t("clear_btn"))
 
         self.btn_rec.clicked.connect(self.record_clicked.emit)
@@ -821,6 +852,14 @@ class RecordTrackPanel(QWidget):
         )
         return btn
 
+    def set_hotkeys(self, record_key: str, playback_key: str) -> None:
+        self._hk_record = record_key
+        self._hk_play = playback_key
+        if self.btn_rec.text() != t("record_btn_stop"):
+            self.btn_rec.setText(t("record_btn_start", k=self._hk_record))
+        if self.btn_play.text() != t("play_btn_stop"):
+            self.btn_play.setText(t("play_btn_start", k=self._hk_play))
+
     def update_track(
         self,
         duration_s: float,
@@ -842,9 +881,9 @@ class RecordTrackPanel(QWidget):
             self.btn_clear.setEnabled(False)
         else:
             self._caption.setText(t("record_track_idle", n=event_count))
-            self.btn_rec.setText(t("record_btn_start"))
+            self.btn_rec.setText(t("record_btn_start", k=self._hk_record))
             self.btn_rec.setEnabled(True)
-            self.btn_play.setText(t("play_btn_start"))
+            self.btn_play.setText(t("play_btn_start", k=self._hk_play))
             self.btn_play.setEnabled(event_count > 0)
             self.btn_clear.setEnabled(event_count > 0)
 
@@ -859,7 +898,7 @@ class ActionButton(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._text = t("action_start_click")
+        self._text = t("action_start_click", k="F6")
         self._active = False
         self._recording = False
         self._hovered = False
@@ -973,10 +1012,115 @@ class ActionButton(QWidget):
         p.end()
 
 
+class HotkeyEditButton(QPushButton):
+    """Compact button that captures a single hotkey (or modifier combo) when clicked."""
+
+    hotkey_changed = Signal(str)
+    capturing_changed = Signal(bool)
+
+    def __init__(self, hotkey: str, parent: QWidget | None = None) -> None:
+        super().__init__(hotkey, parent)
+        self._hotkey = hotkey
+        self._capturing = False
+        self.setFixedHeight(22)
+        self.setMinimumWidth(62)
+        self.setFont(mono_font(10, bold=True))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._apply_style()
+        self.clicked.connect(self._begin_capture)
+
+    def hotkey(self) -> str:
+        return self._hotkey
+
+    def set_hotkey(self, hotkey: str) -> None:
+        self._hotkey = hotkey
+        self._capturing = False
+        self.setText(hotkey)
+        self._apply_style()
+
+    def _apply_style(self) -> None:
+        if self._capturing:
+            self.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {SURFACE_ALT};
+                    color: {MINT};
+                    border: 1.5px solid {MINT};
+                    border-radius: 5px;
+                    padding: 0 4px;
+                }}
+                """
+            )
+        else:
+            self.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {BG_PAPER};
+                    color: {INK};
+                    border: 1px solid {INK};
+                    border-radius: 5px;
+                    padding: 0 4px;
+                }}
+                QPushButton:hover {{
+                    background: {SURFACE_ALT};
+                }}
+                """
+            )
+
+    def _begin_capture(self) -> None:
+        if self._capturing:
+            return
+        self._capturing = True
+        self.setText(t("settings_hk_press"))
+        self._apply_style()
+        self.setFocus()
+        self.grabKeyboard()
+        self.capturing_changed.emit(True)
+
+    def _end_capture(self, new_key: str | None = None) -> None:
+        if not self._capturing:
+            return
+        self._capturing = False
+        try:
+            self.releaseKeyboard()
+        except Exception:
+            pass
+        if new_key is not None:
+            self._hotkey = new_key
+            self.setText(new_key)
+            self._apply_style()
+            self.capturing_changed.emit(False)
+            self.hotkey_changed.emit(new_key)
+        else:
+            self.setText(self._hotkey)
+            self._apply_style()
+            self.capturing_changed.emit(False)
+
+    def keyPressEvent(self, event) -> None:
+        if not self._capturing:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+        if event.key() == Qt.Key.Key_Escape:
+            self._end_capture(None)
+            return
+        spec = qt_event_to_hotkey_str(int(event.key()), event.modifiers())
+        if spec is not None:
+            self._end_capture(spec)
+
+    def focusOutEvent(self, event) -> None:
+        if self._capturing:
+            self._end_capture(None)
+        super().focusOutEvent(event)
+
+
 class SettingsDrawer(QWidget):
     """Collapsible advanced settings overlay drawer (no shadow, 1px hairline)."""
 
     settings_changed = Signal()
+    hotkeys_changed = Signal(str, str)  # (role, new_key)
+    hotkey_capturing_changed = Signal(bool)
     capture_pos_requested = Signal()
     closed = Signal()
 
@@ -1144,6 +1288,32 @@ class SettingsDrawer(QWidget):
         row_loop.addWidget(self.spn_loop)
         root.addLayout(row_loop)
 
+        # 5. Custom global hotkeys
+        hk_div = QWidget(self)
+        hk_div.setFixedHeight(1)
+        hk_div.setStyleSheet(f"background: {HAIRLINE};")
+        root.addWidget(hk_div)
+
+        lbl_hk = QLabel(t("settings_hotkeys"), self)
+        lbl_hk.setFont(sans_font(10))
+        lbl_hk.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(lbl_hk)
+
+        hk_row = QHBoxLayout()
+        hk_row.setContentsMargins(0, 0, 0, 0)
+        hk_row.setSpacing(6)
+
+        self.hk_click_btn = self._add_hk_cell(
+            hk_row, t("settings_hk_click"), settings.hotkey_click, "click"
+        )
+        self.hk_record_btn = self._add_hk_cell(
+            hk_row, t("settings_hk_record"), settings.hotkey_record, "record"
+        )
+        self.hk_play_btn = self._add_hk_cell(
+            hk_row, t("settings_hk_play"), settings.hotkey_playback, "playback"
+        )
+        root.addLayout(hk_row)
+
         # Wire events
         for w in (self.chk_rand, self.chk_limit, self.chk_lock):
             w.toggled.connect(self._apply)
@@ -1170,6 +1340,31 @@ class SettingsDrawer(QWidget):
         )
         done_btn.clicked.connect(self.closed.emit)
         root.addWidget(done_btn)
+
+    def _add_hk_cell(
+        self, parent_layout: QHBoxLayout, label_text: str, value: str, role: str
+    ) -> HotkeyEditButton:
+        cell = QVBoxLayout()
+        cell.setSpacing(2)
+        lbl = QLabel(label_text, self)
+        lbl.setFont(sans_font(9))
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl.setStyleSheet(f"color: {MUTED_TEXT};")
+        btn = HotkeyEditButton(value, self)
+        btn.hotkey_changed.connect(lambda key, r=role: self.hotkeys_changed.emit(r, key))
+        btn.capturing_changed.connect(self.hotkey_capturing_changed.emit)
+        cell.addWidget(lbl)
+        cell.addWidget(btn)
+        parent_layout.addLayout(cell, 1)
+        return btn
+
+    def set_hotkey_value(self, role: str, value: str) -> None:
+        if role == "click":
+            self.hk_click_btn.set_hotkey(value)
+        elif role == "record":
+            self.hk_record_btn.set_hotkey(value)
+        elif role == "playback":
+            self.hk_play_btn.set_hotkey(value)
 
     def set_captured_pos(self, x: int, y: int) -> None:
         self.spn_x.blockSignals(True)

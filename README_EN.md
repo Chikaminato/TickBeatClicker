@@ -1,6 +1,6 @@
 [中文](README.md) | English
 
-# TICK / BEAT Clicker `v1.0.1`
+# TICK / BEAT Clicker `v1.0.2`
 
 A minimalist warm-paper Windows desktop auto clicker and mouse trajectory recorder/player built with Python and PySide6.
 
@@ -12,14 +12,16 @@ A minimalist warm-paper Windows desktop auto clicker and mouse trajectory record
 
 ## Core Features
 - **Auto Clicking**: Switch between Left / Middle / Right button; stepless click interval slider from `10 ms` to `1000 ms` (scroll wheel fine-tuning, hold `Shift` for `1 ms` steps)
-- **Visual Feedback**: Minimalist geometric mouse icon with expanding mint-green ripples synced to click cadence and a breathing action pill
+- **Visual Feedback**: Minimalist geometric mouse icon with concentric mint-green ripples radiating from the active button center (matching the app icon) and a breathing action pill
 - **Record & Playback**: Captures global mouse movement, clicks, and scrolls with a compact event density timeline
-- **Global Hotkeys**: Works even when unfocused via Windows `RegisterHotKey` (with automatic `pynput` fallback if a key is occupied)
-- **Settings Drawer**: Random jitter delay (`±ms`), click count limit, cursor position lock (3-second countdown picker), and playback loop count (`0` = infinite)
+- **Custom Global Hotkeys**: Works even when unfocused via Windows `RegisterHotKey` (with automatic `pynput` fallback if a key is occupied); rebind Click / Record / Playback hotkeys in Settings with live updates
+- **Settings Drawer**: Random jitter delay (`±ms`), click count limit, cursor position lock (3-second countdown picker), playback loop count (`0` = infinite), and custom hotkeys (persisted to `%APPDATA%\TickBeatClicker\settings.json` instead of cluttering the exe folder)
 - **System Tray**: Click the tray icon to show/hide the window; right-click to toggle clicking or quit
 
-## Hotkeys
-| Hotkey | Action |
+## Hotkeys (Default)
+Customize these anytime from the top-right gear **Settings** drawer (supports single keys like `F1`–`F12` or combos like `Ctrl+F6`). Changes take effect immediately and update button hints.
+
+| Default Hotkey | Action |
 | :--- | :--- |
 | **F6** | Start / Stop auto clicking |
 | **F7** | Start / Stop recording mouse trajectory |
@@ -38,8 +40,8 @@ A minimalist warm-paper Windows desktop auto clicker and mouse trajectory record
 
 ### Option 1: Portable Release Executables (Recommended)
 Download the standalone build from **Releases** and double-click to run:
-- English: `TickBeatClicker_v1.0.1_EN.exe`
-- Chinese: `TickBeatClicker_v1.0.1_CN.exe`
+- English: `TickBeatClicker_v1.0.2_EN.exe`
+- Chinese: `TickBeatClicker_v1.0.2_CN.exe`
 
 ### Option 2: Run from Source
 ```powershell
@@ -87,4 +89,7 @@ Both single-file executables are output to `release_output/`.
 ```
 
 ## Version
-- Current release: **v1.0.1**
+- Current release: **v1.0.2**
+  - Added customizable global hotkeys (Click / Record / Playback) with live re-registration and persistence in `%APPDATA%\TickBeatClicker\settings.json`
+  - Redesigned mouse ripple animation to concentric mint-green circles radiating from the active button center to match the app icon
+  - Standardized release filenames to ASCII-only `_CN.exe` / `_EN.exe`

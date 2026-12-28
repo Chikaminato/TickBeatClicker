@@ -1,4 +1,4 @@
-"""Entry point for TICK / BEAT Auto Clicker v1.0.1."""
+"""Entry point for TICK / BEAT Auto Clicker v1.0.2."""
 
 from __future__ import annotations
 

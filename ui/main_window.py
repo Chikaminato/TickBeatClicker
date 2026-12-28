@@ -73,7 +73,12 @@ class MainWindow(QWidget):
             on_playback_progress=lambda t, total, loop_idx: self._playback_progress.emit(t, total, loop_idx),
             on_playback_finished=lambda: self._playback_stopped.emit(),
         )
-        self.hotkeys = GlobalHotkeyManager(self)
+        self.hotkeys = GlobalHotkeyManager(
+            self,
+            click_key=self.settings.hotkey_click,
+            record_key=self.settings.hotkey_record,
+            playback_key=self.settings.hotkey_playback,
+        )
 
         self._sync_engine_settings()
         self._drawer_open = False
@@ -113,7 +118,9 @@ class MainWindow(QWidget):
         menu = QMenu(self)
         act_show = QAction(t("tray_show"), self)
         act_show.triggered.connect(self._restore_window)
-        self._act_tray_toggle = QAction(t("tray_start_click"), self)
+        self._act_tray_toggle = QAction(
+            t("tray_start_click", k=self.settings.hotkey_click), self
+        )
         self._act_tray_toggle.triggered.connect(self.toggle_clicking)
         act_quit = QAction(t("tray_quit"), self)
         act_quit.triggered.connect(self.close)
@@ -192,6 +199,9 @@ class MainWindow(QWidget):
         self.panel_stack.setFixedHeight(88)
         self.interval_panel = IntervalPanel(self.settings.interval_ms, content)
         self.record_panel = RecordTrackPanel(content)
+        self.record_panel.set_hotkeys(
+            self.settings.hotkey_record, self.settings.hotkey_playback
+        )
         self.panel_stack.addWidget(self.interval_panel)
         self.panel_stack.addWidget(self.record_panel)
         content_layout.addWidget(self.panel_stack)
@@ -233,7 +243,7 @@ class MainWindow(QWidget):
 
         # Collapsible Settings Drawer overlay (slides down from beneath titlebar)
         self.drawer = SettingsDrawer(self.settings, self)
-        self._drawer_height = 292
+        self._drawer_height = 356
         self.drawer.setGeometry(1, 36, WIN_WIDTH - 2, 0)
         self.drawer.hide()
 
@@ -262,6 +272,8 @@ class MainWindow(QWidget):
 
         # Settings drawer
         self.drawer.settings_changed.connect(self._on_advanced_settings_changed)
+        self.drawer.hotkeys_changed.connect(self._on_hotkey_changed)
+        self.drawer.hotkey_capturing_changed.connect(self._on_hotkey_capturing)
         self.drawer.capture_pos_requested.connect(self._start_capture_countdown)
         self.drawer.closed.connect(lambda: self._toggle_drawer(False))
 
@@ -348,6 +360,49 @@ class MainWindow(QWidget):
     def _on_advanced_settings_changed(self) -> None:
         self._sync_engine_settings()
         save_settings(self.settings)
+
+    def _on_hotkey_capturing(self, capturing: bool) -> None:
+        # Pause global hotkeys while recording a new binding so pressing F6 doesn't trigger clicking
+        if capturing:
+            self.hotkeys.stop()
+        else:
+            self.hotkeys.set_hotkeys(
+                self.settings.hotkey_click,
+                self.settings.hotkey_record,
+                self.settings.hotkey_playback,
+            )
+            self.hotkeys.start()
+
+    def _on_hotkey_changed(self, role: str, new_key: str) -> None:
+        mapping = {
+            "click": self.settings.hotkey_click,
+            "record": self.settings.hotkey_record,
+            "playback": self.settings.hotkey_playback,
+        }
+        other_keys = {v.upper() for k, v in mapping.items() if k != role}
+        if new_key.upper() in other_keys:
+            # Revert duplicate assignment and warn user
+            self.drawer.set_hotkey_value(role, mapping[role])
+            self._show_hint_temporarily(t("toast_hotkey_dup", k=new_key))
+            return
+
+        if role == "click":
+            self.settings.hotkey_click = new_key
+        elif role == "record":
+            self.settings.hotkey_record = new_key
+        elif role == "playback":
+            self.settings.hotkey_playback = new_key
+
+        save_settings(self.settings)
+        self.hotkeys.set_hotkeys(
+            self.settings.hotkey_click,
+            self.settings.hotkey_record,
+            self.settings.hotkey_playback,
+        )
+        self.record_panel.set_hotkeys(
+            self.settings.hotkey_record, self.settings.hotkey_playback
+        )
+        self._refresh_action_button()
 
     def _start_capture_countdown(self) -> None:
         self._capture_countdown = 3
@@ -442,7 +497,9 @@ class MainWindow(QWidget):
             self.click_engine.stop()
 
         if not self.record_engine.has_recording:
-            self._show_hint_temporarily(t("toast_no_record"))
+            self._show_hint_temporarily(
+                t("toast_no_record", k=self.settings.hotkey_record)
+            )
             return
 
         self.mode_toggle.set_index(1, emit=False)
@@ -468,23 +525,28 @@ class MainWindow(QWidget):
         self._refresh_action_button()
 
     def _refresh_action_button(self) -> None:
+        hk_c = self.settings.hotkey_click
+        hk_r = self.settings.hotkey_record
+        hk_p = self.settings.hotkey_playback
         if hasattr(self, "_act_tray_toggle"):
             self._act_tray_toggle.setText(
-                t("tray_stop_click") if self.click_engine.is_running else t("tray_start_click")
+                t("tray_stop_click", k=hk_c)
+                if self.click_engine.is_running
+                else t("tray_start_click", k=hk_c)
             )
         if self.click_engine.is_running:
-            self.action_btn.set_state(t("action_stop_click"), active=True)
+            self.action_btn.set_state(t("action_stop_click", k=hk_c), active=True)
         elif self.record_engine.is_recording:
-            self.action_btn.set_state(t("action_stop_record"), recording=True)
+            self.action_btn.set_state(t("action_stop_record", k=hk_r), recording=True)
         elif self.record_engine.is_playing:
-            self.action_btn.set_state(t("action_stop_play"), active=True)
+            self.action_btn.set_state(t("action_stop_play", k=hk_p), active=True)
         elif self.mode_toggle.current_index() == 1:
             if self.record_engine.has_recording:
-                self.action_btn.set_state(t("action_start_play"), active=False)
+                self.action_btn.set_state(t("action_start_play", k=hk_p), active=False)
             else:
-                self.action_btn.set_state(t("action_start_record"), active=False)
+                self.action_btn.set_state(t("action_start_record", k=hk_r), active=False)
         else:
-            self.action_btn.set_state(t("action_start_click"), active=False)
+            self.action_btn.set_state(t("action_start_click", k=hk_c), active=False)
 
     # --- Thread-safe UI slots ---
     def _on_click_fired_ui(self, count: int) -> None:

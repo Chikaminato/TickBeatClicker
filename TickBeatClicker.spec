@@ -27,7 +27,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="TickBeatClicker_v1.0.1",
+    name="TickBeatClicker_v1.0.2_EN",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

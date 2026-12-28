@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 APP_NAME = "TICK / BEAT 连点器"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 APP_ID = "TickBeat.AutoClicker.v1"
 
 
@@ -57,6 +57,11 @@ class AppSettings:
     playback_loops: int = 1  # 0 = infinite loop
     playback_speed: float = 1.0
 
+    # Custom global hotkeys
+    hotkey_click: str = "F6"
+    hotkey_record: str = "F7"
+    hotkey_playback: str = "F8"
+
     def clamped(self) -> "AppSettings":
         """Clamp numeric fields to safe operating ranges."""
         self.interval_ms = max(10, min(2000, int(self.interval_ms)))
@@ -66,6 +71,9 @@ class AppSettings:
         self.click_limit = max(1, min(1_000_000, int(self.click_limit)))
         self.playback_loops = max(0, min(9999, int(self.playback_loops)))
         self.playback_speed = max(0.25, min(4.0, float(self.playback_speed)))
+        self.hotkey_click = str(self.hotkey_click or "F6").strip() or "F6"
+        self.hotkey_record = str(self.hotkey_record or "F7").strip() or "F7"
+        self.hotkey_playback = str(self.hotkey_playback or "F8").strip() or "F8"
         return self
 
 
