@@ -38,8 +38,8 @@ A minimalist warm-paper Windows desktop auto clicker and mouse trajectory record
 
 ### Option 1: Portable Release Executables (Recommended)
 Download the standalone build from **Releases** and double-click to run:
-- English: `TickBeatClicker_v1.0.1.exe`
-- Chinese: `TickBeat连点器_v1.0.1.exe`
+- English: `TickBeatClicker_v1.0.1_EN.exe`
+- Chinese: `TickBeatClicker_v1.0.1_CN.exe`
 
 ### Option 2: Run from Source
 ```powershell

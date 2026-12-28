@@ -38,8 +38,8 @@
 
 ### 方式一：直接运行免安装 Release（推荐）
 前往本仓库的 **Releases** 页面下载对应版本，双击即可运行：
-- 中文版：`TickBeat连点器_v1.0.1.exe`
-- 英文版：`TickBeatClicker_v1.0.1.exe`
+- 中文版：`TTickBeatClicker_v1.0.1_CN.exe`
+- 英文版：`TickBeatClicker_v1.0.1_EN.exe`
 
 ### 方式二：从源码运行
 ```powershell
