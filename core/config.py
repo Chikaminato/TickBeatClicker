@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -23,14 +24,15 @@ def get_app_icon_path() -> Path:
     return resource_path("assets", "icon.ico")
 
 
-def get_app_root() -> Path:
-    """Return writable app directory for persistent settings."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent.parent
+def get_config_dir() -> Path:
+    """Return per-user config directory under %APPDATA%\\TickBeatClicker."""
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "TickBeatClicker"
+    return Path.home() / ".tickbeatclicker"
 
 
-CONFIG_PATH = get_app_root() / "settings.json"
+CONFIG_PATH = get_config_dir() / "settings.json"
 
 
 @dataclass
@@ -83,8 +85,9 @@ def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
 
 
 def save_settings(settings: AppSettings, path: Path = CONFIG_PATH) -> None:
-    """Persist settings to JSON atomically where possible."""
+    """Persist settings to JSON atomically, creating parent directory if needed."""
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         data = asdict(settings.clamped())
         tmp = path.with_suffix(".tmp")
         tmp.write_text(
